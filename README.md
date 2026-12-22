@@ -2,11 +2,11 @@
 
 The Python library for the [TensorAI](https://tensorai.co) API. It also works with your own server, or an engine on your computer.
 
-> **Coming soon.** The TensorAI API isn't open yet, and this library isn't on PyPI yet. Until then, you can use a copy of this repo with any other server.
-
 ```bash
-pip install tensorai
+pip install git+https://github.com/tensorai-co/tensorai-python
 ```
+
+This installs it from GitHub, because it isn't on PyPI yet. With uv, use `uv add git+https://github.com/tensorai-co/tensorai-python`.
 
 Get a key from your TensorAI dashboard, then set it:
 
