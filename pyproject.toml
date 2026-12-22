@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tensorai"
+version = "0.1.0"
+description = "The Python library for the TensorAI API"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["openai>=3.74.1,<4"]
+keywords = ["tensorai", "llm", "inference", "open models"]
+classifiers = ["Typing :: Typed"]
+
+[project.urls]
+Homepage = "https://tensorai.co"
+Repository = "https://github.com/tensorai-co/tensorai-python"
+
+[dependency-groups]
+dev = ["pytest", "mypy"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tensorai"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
