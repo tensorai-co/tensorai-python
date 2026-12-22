@@ -1,47 +1,33 @@
-"""The Python library for the TensorAI API."""
+"""The Python library for the TensorAI API.
 
-from openai import (
-    APIConnectionError,
-    APIError,
-    APIStatusError,
-    APITimeoutError,
-    AsyncStream,
-    AuthenticationError,
-    BadRequestError,
-    ConflictError,
-    InternalServerError,
-    NotFoundError,
-    PermissionDeniedError,
-    RateLimitError,
-    Stream,
-    Timeout,
-    UnprocessableEntityError,
-    pydantic_function_tool,
-)
-from openai import OpenAIError as TensorAIError
+The API follows the OpenAI API specification, so this library also works with any other server that
+does, such as vLLM or llama.cpp. It uses only Python's standard library.
 
-from ._client import VERSION as __version__
-from ._client import AsyncTensorAI, TensorAI
+    from tensorai import TensorAI
+
+    client = TensorAI()  # reads TENSORAI_API_KEY
+    response = client.responses.create(model="qwen3.5-9b", input="Hello")
+    print(response.output_text)
+"""
+
+from ._async import AsyncStream, AsyncTensorAI
+from ._shared import TensorAIError, __version__
+from ._sync import Stream, TensorAI
+from ._types import ChatChunk, ChatCompletion, Content, Item, Model, Response, ResponseEvent, ToolCall
 
 __all__ = [
-    "APIConnectionError",
-    "APIError",
-    "APIStatusError",
-    "APITimeoutError",
     "AsyncStream",
     "AsyncTensorAI",
-    "AuthenticationError",
-    "BadRequestError",
-    "ConflictError",
-    "InternalServerError",
-    "NotFoundError",
-    "PermissionDeniedError",
-    "RateLimitError",
+    "ChatChunk",
+    "ChatCompletion",
+    "Content",
+    "Item",
+    "Model",
+    "Response",
+    "ResponseEvent",
     "Stream",
     "TensorAI",
     "TensorAIError",
-    "Timeout",
-    "UnprocessableEntityError",
+    "ToolCall",
     "__version__",
-    "pydantic_function_tool",
 ]

@@ -1,14 +1,14 @@
 # TensorAI Python
 
-The Python library for the [TensorAI](https://tensorai.co) API: open models, paid by the token.
+The Python library for the [TensorAI](https://tensorai.co) API. It also works with your own server, or an engine on your computer.
 
-> **Coming soon.** The TensorAI API isn't open yet and this library isn't released, so the steps below don't work yet.
+> **Coming soon.** The TensorAI API isn't open yet, and this library isn't on PyPI yet. Until then, you can use a copy of this repo with any other server.
 
 ```bash
 pip install tensorai
 ```
 
-Set your key, which the library finds by itself:
+Get a key from your TensorAI dashboard, then set it:
 
 ```bash
 export TENSORAI_API_KEY="your-key"
@@ -33,7 +33,17 @@ for event in client.responses.create(model="qwen3.5-9b", input="Tell me a story.
         print(event.delta, end="", flush=True)
 ```
 
-`AsyncTensorAI` does the same for async code. Errors, such as `tensorai.RateLimitError`, are in the same package.
+`AsyncTensorAI` does the same for async code.
+
+## Use any server
+
+The API follows the OpenAI API specification, and so do engines such as [vLLM](https://docs.vllm.ai) and [llama.cpp](https://github.com/ggml-org/llama.cpp). Give the client an address, with any domain and port:
+
+```python
+client = TensorAI(base_url="http://localhost:8000/v1")
+```
+
+Or set `TENSORAI_BASE_URL`. A local engine needs no key. If you've set one, it's sent to that address, so only use servers you trust.
 
 ## What works
 
@@ -41,31 +51,36 @@ for event in client.responses.create(model="qwen3.5-9b", input="Tell me a story.
 - **Chat completions**, with streaming, thinking, function calling and JSON
 - **The model list**
 
-Anything else in the OpenAI format, such as images or embeddings, gives a "not found" error.
+Failed requests give `TensorAIError`, with a `status` and a `code`. An answer that breaks the specification is an error too, so you never get half of one. You can also change `timeout`, `max_retries` and `headers`, and send options that only your server has with `extra_body`. The [docs](https://tensorai.co/docs) cover the rest.
 
-The [docs](https://tensorai.co/docs) cover each of these.
-
-## Settings
-
-| Variable | What it does |
-|---|---|
-| `TENSORAI_API_KEY` | Your key |
-| `TENSORAI_BASE_URL` | Another address, for testing |
-
-If you use OpenAI too, your key and settings in `OPENAI_` variables aren't used, and are never sent to TensorAI.
-
-## About the OpenAI format
-
-This is TensorAI's own library. It isn't a fork of OpenAI's, and OpenAI doesn't make or endorse it. The TensorAI API uses the OpenAI format, which many companies share, and this library sends its requests with the open-source [`openai`](https://pypi.org/project/openai/) package.
+It needs Python 3.11 or newer. It uses no other packages. It's TensorAI's own library, not a fork of OpenAI's, and it never reads your `OPENAI_` settings.
 
 ## Test
 
-The tests talk to [tensorai-test-server](https://github.com/tensorai-co/tensorai-test-server), so they don't use a real key. Start it with `go run .` in its folder, then:
+```bash
+pip install -e . pytest
+pytest
+```
+
+To test against a real model, start one with vLLM. This needs Linux and an NVIDIA GPU:
 
 ```bash
-pytest
+pip install vllm
+vllm serve Qwen/Qwen3.5-2B --max-model-len 8192 --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml
+```
+
+On other computers, use llama.cpp:
+
+```bash
+llama-server -hf unsloth/Qwen3.5-2B-GGUF --port 8000 --jinja --ctx-size 32768 --reasoning-budget 400
+```
+
+Then, in another terminal:
+
+```bash
+TENSORAI_BASE_URL=http://localhost:8000/v1 pytest tests/test_e2e.py
 ```
 
 ## License
 
-Apache 2.0
+MIT

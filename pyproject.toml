@@ -7,10 +7,10 @@ name = "tensorai"
 version = "0.1.0"
 description = "The Python library for the TensorAI API"
 readme = "README.md"
-license = "Apache-2.0"
+license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
-dependencies = ["openai>=3.74.1,<4"]
+requires-python = ">=3.11"
+dependencies = []
 keywords = ["tensorai", "llm", "inference", "open models"]
 classifiers = ["Typing :: Typed"]
 
