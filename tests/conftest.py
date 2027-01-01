@@ -31,7 +31,7 @@ class Server:
                     self.wfile.write(b"1\r\n" + bytes([byte]) + b"\r\n")
                 self.wfile.write(b"0\r\n\r\n")
 
-            do_GET = do_POST = answer
+            do_GET = do_POST = do_DELETE = answer
 
             def log_message(self, *_):
                 pass

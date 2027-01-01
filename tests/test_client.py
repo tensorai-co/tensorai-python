@@ -107,7 +107,7 @@ def test_stream(both, server):
 
 
 def test_local_engines(both, server):
-    # vLLM and llama.cpp leave these details out.
+    # Some servers leave these details out.
     text = {"type": "output_text", "text": "Hi", "annotations": [], "logprobs": None}
     usage = {"input_tokens": 5, "input_tokens_details": {}, "output_tokens": 7, "total_tokens": 12}
     end = response({**MESSAGE, "content": [text]}, usage=usage)
@@ -153,6 +153,66 @@ def test_chat(both, server):
     assert server.sent[0][1] == "/v1/chat/completions"
     events, error = both.all(both.wait(chat.create(model="m", messages=messages, stream=True)))
     assert error is None and "".join(e.choices[0].delta.content for e in events) == "Hello 🌊"
+
+
+def model(status, progress=0, error=None):
+    """A model as oLLM describes it."""
+    return json.dumps({
+        "id": "qwen3.5:4b@fp8", "object": "model", "created": 1, "owned_by": "Alibaba", "status": status, "progress": progress, "error": error,
+        "bytes": 200, "downloaded_bytes": progress * 2, "memory_bytes": 300, "versions": ["bf16", "fp8"],
+        "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}, "capabilities": ["tools"],
+    })  # fmt: skip
+
+
+def test_manage(both, server):
+    client, name = both.client(), "qwen3.5:4b@fp8"
+    about = {
+        "object": "server", "version": "0.9.0", "started_at": 1, "model": None, "disk": {"free_bytes": 9, "models_bytes": 8},
+        "devices": [{"id": "cuda:0", "name": "A40", "memory_bytes": 48, "free_memory_bytes": 47}],
+    }  # fmt: skip
+    deleted = json.dumps({"id": name, "object": "model", "deleted": True})
+    server.reply(f'{{"object":"list","data":[{model("available")}]}}', model("downloading"), model("loading", 100), model("downloaded", 100), deleted, json.dumps(about))
+    (first,) = both.wait(client.models.list(include_available=True, capability="tools"))
+    assert (first.status, first.architecture.input_modalities, first.capabilities) == ("available", ["text", "image"], ["tools"])
+    assert both.wait(client.models.download(name)).status == "downloading"
+    assert both.wait(client.models.load(name)).status == "loading"
+    assert both.wait(client.models.unload(name)).bytes == 200
+    both.wait(client.models.delete(name))
+    answer = both.wait(client.server())
+    assert (answer.version, answer.model, answer.devices[0].free_memory_bytes, answer.disk.models_bytes) == ("0.9.0", None, 47, 8)
+    assert server.sent[1][3] == {"model": name}
+    path = "/v1/models/qwen3.5%3A4b%40fp8"
+    assert [sent[:2] for sent in server.sent] == [
+        ("GET", "/v1/models?include_available=true&capability=tools"), ("POST", "/v1/models"), ("POST", f"{path}/load"), ("POST", f"{path}/unload"), ("DELETE", path), ("GET", "/v1/server"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(("last", "code"), [
+    (model("downloaded", 100), None),
+    (model("failed", 50, "no space"), "download_failed"),
+    (model("downloaded", 100, "too large"), "load_failed"),
+    (model("available"), "download_stopped"),
+])  # fmt: skip
+def test_watch(both, server, monkeypatch, last, code):
+    monkeypatch.setattr("tensorai._shared.Progress.every", 0.001)
+    half = model("downloading", 50)
+    server.reply(model("queued"), half, half, last)
+    seen, error = both.all(both.client().models.watch("qwen3.5:4b@fp8"))
+    end = json.loads(last)
+    assert [(m.status, m.progress) for m in seen] == [("queued", 0), ("downloading", 50), (end["status"], end["progress"])]
+    assert (error and error.code) == code
+
+
+def test_watch_on_other_servers(both, server):
+    """They say nothing about the status, so there is nothing to wait for."""
+    server.reply(json.dumps({"id": "m", "object": "model", "created": 1, "owned_by": "us"}))
+    seen, error = both.all(both.client().models.watch("m"))
+    assert len(seen) == 1 and error is None
+
+
+def test_image_url():
+    assert tensorai.image_url(b"\x89PNG\r\n\x1a\n") == "data:image/png;base64,iVBORw0KGgo="
+    assert tensorai.image_url(b"\xff\xd8\xff").startswith("data:image/jpeg;")
 
 
 def test_models(both, server):
@@ -266,5 +326,4 @@ def test_settings(monkeypatch):
     with pytest.raises(TensorAIError, match="plain characters"):
         TensorAI(headers={"X": "a\r\nb"})
     monkeypatch.delenv("TENSORAI_API_KEY")
-    with pytest.raises(TensorAIError, match="TENSORAI_API_KEY"):
-        TensorAI()
+    assert TensorAI().base_url == "http://localhost:8000/v1"

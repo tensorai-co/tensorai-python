@@ -1,16 +1,18 @@
 """What the two clients have in common: settings, errors, retries and reading events."""
 
+import base64
 import json
 import os
 import random
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from ._spec import check
-from ._types import ChatChunk, Object, Response, ResponseEvent
+from ._types import ChatChunk, Model, Object, Response, ResponseEvent
 
-__version__ = "0.1.0"
-BASE_URL = "https://api.tensorai.co/v1"
+__version__ = "0.2.0"
+BASE_URL = "http://localhost:8000/v1"
+"""Where oLLM listens on your own computer"""
 
 
 class TensorAIError(Exception):
@@ -39,16 +41,14 @@ class Settings:
     ) -> None:
         """Without api_key and base_url, TENSORAI_API_KEY and TENSORAI_BASE_URL are used.
 
-        base_url can be any server that follows the OpenAI API specification, such as
-        http://localhost:8000/v1. Without a path, /v1 is added. The timeout, in seconds, is the
-        longest the server may stay silent.
+        `ollm key add` makes a key. base_url is the address of your server, such as
+        https://gpu.example.com/v1, and the default is oLLM on this computer. Without a path, /v1 is
+        added. The timeout, in seconds, is the longest the server may stay silent.
         """
         self._key = (api_key or os.environ.get("TENSORAI_API_KEY") or "").strip()
         self.base_url = (base_url or os.environ.get("TENSORAI_BASE_URL") or BASE_URL).strip().rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
-        if not self._key and self.base_url == BASE_URL:
-            raise TensorAIError("No API key. Set TENSORAI_API_KEY, or pass api_key.", code="no_api_key")
         url = urlsplit(self.base_url)
         if url.scheme not in ("http", "https") or not url.hostname:
             raise TensorAIError(f"The base URL must look like http://localhost:8000/v1, not {self.base_url!r}.", code="invalid_base_url")
@@ -99,7 +99,7 @@ def decode(text: bytes | str, shape: str) -> dict[str, Any]:
     except ValueError:
         problem = "it isn't JSON"
     if problem:
-        raise TensorAIError(f"The answer doesn't follow the OpenAI API specification: {problem}.", code="invalid_response")
+        raise TensorAIError(f"The answer doesn't follow the API specification: {problem}.", code="invalid_response")
     return data  # type: ignore[no-any-return]
 
 
@@ -175,3 +175,49 @@ class Events:
     @staticmethod
     def cut() -> TensorAIError:
         return TensorAIError("The stream ended before the answer was complete.", code="stream_ended")
+
+
+def image_url(picture: bytes) -> str:
+    """Turns a picture, a PNG, JPEG, WebP or GIF file, into an address that has all of it.
+
+    Use it for pictures of your own. oLLM only takes these, and never fetches one from the internet.
+    """
+    starts = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
+    kind = next((kind for start, kind in starts.items() if picture.startswith(start)), "application/octet-stream")
+    return f"data:{kind};base64,{base64.b64encode(picture).decode()}"
+
+
+def model_path(id: str, action: str = "") -> str:
+    return f"/models/{quote(id, safe='')}{action}"
+
+
+def list_path(include_available: bool, capability: str | None) -> str:
+    query = {"include_available": "true" if include_available else None, "capability": capability}
+    query = {name: value for name, value in query.items() if value}
+    return "/models" + (f"?{urlencode(query)}" if query else "")
+
+
+class Progress:
+    """Follows a download or a load."""
+
+    every = 1.0
+    """Seconds between two questions"""
+
+    def __init__(self) -> None:
+        self._last: Model | None = None
+        self.done = False
+
+    def read(self, model: Model) -> bool:
+        """Returns whether something has changed."""
+        last, self._last = self._last, model
+        self.done = model.status not in ("queued", "downloading", "loading")
+        self._was_stopped = self.done and last is not None and model.status == "available"
+        return last is None or (last.status, last.downloaded_bytes) != (model.status, model.downloaded_bytes)
+
+    def check(self) -> None:
+        """Raises the reason if it ended badly."""
+        model = self._last
+        if model and self._was_stopped:
+            raise TensorAIError(f"The download of {model.id} was stopped.", code="download_stopped")
+        if model and model.error:
+            raise TensorAIError(model.error, code="download_failed" if model.status == "failed" else "load_failed")

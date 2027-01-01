@@ -3,10 +3,9 @@ import ssl
 from collections.abc import AsyncIterator
 from types import TracebackType
 from typing import Any, Generic, Literal, Self, TypeVar, Unpack, overload
-from urllib.parse import quote
 
-from ._shared import Events, Settings, decode, encode, finished, from_connection, from_status
-from ._types import ChatChunk, ChatCompletion, ChatParams, Model, Response, ResponseEvent, ResponseParams
+from ._shared import Events, Progress, Settings, decode, encode, finished, from_connection, from_status, list_path, model_path
+from ._types import ChatChunk, ChatCompletion, ChatParams, Model, Response, ResponseEvent, ResponseParams, Server
 
 T = TypeVar("T")
 BROKEN = (OSError, EOFError, ValueError)
@@ -136,6 +135,10 @@ class AsyncTensorAI(Settings):
         self.chat = AsyncChat(self)
         self.models = AsyncModels(self)
 
+    async def server(self) -> Server:
+        """oLLM's version, GPU and disk. This needs the scope server:read."""
+        return Server(await self._get("GET", "/server", "server"))
+
     async def close(self) -> None:
         while self._idle:
             self._idle.pop().close()
@@ -246,12 +249,55 @@ class AsyncChat:
 
 
 class AsyncModels:
+    """Lists and manages the server's models.
+
+    list and get work with any server. The rest is oLLM's own, and needs a key with the scope
+    models:write, or a server on your own computer that has no keys.
+    """
+
     def __init__(self, client: AsyncTensorAI) -> None:
         self._client = client
 
-    async def list(self) -> list[Model]:
-        """Every model the server can run."""
-        return [Model(model) for model in (await self._client._get("GET", "/models", "models"))["data"]]
+    async def list(self, *, include_available: bool = False, capability: str | None = None) -> list[Model]:
+        """The models that requests can use.
+
+        include_available adds those that aren't downloaded, which needs the scope models:read.
+        capability, such as "tools" or "image", leaves only the models that can do that.
+        """
+        answer = await self._client._get("GET", list_path(include_available, capability), "models")
+        return [Model(model) for model in answer["data"]]
 
     async def get(self, id: str) -> Model:
-        return Model(await self._client._get("GET", f"/models/{quote(id, safe='')}", "model"))
+        return Model(await self._client._get("GET", model_path(id), "model"))
+
+    async def download(self, id: str) -> Model:
+        """Starts a download and returns at once. It goes on without you. watch shows its progress."""
+        return Model(await self._client._get("POST", "/models", "model", encode({"model": id})))
+
+    async def watch(self, id: str) -> AsyncIterator[Model]:
+        """Follows a download or a load until it's done.
+
+        Yields the model at the start and after each change. Raises an error if it failed or somebody
+        stopped it.
+        """
+        progress = Progress()
+        while True:
+            model = await self.get(id)
+            if progress.read(model):
+                yield model
+            if progress.done:
+                break
+            await asyncio.sleep(progress.every)
+        progress.check()
+
+    async def load(self, id: str) -> Model:
+        """Starts to put a model on the GPU, in place of the one that's there, and returns at once."""
+        return Model(await self._client._get("POST", model_path(id, "/load"), "model"))
+
+    async def unload(self, id: str) -> Model:
+        """Frees the GPU, and returns when that's done. Running answers are finished first."""
+        return Model(await self._client._get("POST", model_path(id, "/unload"), "model"))
+
+    async def delete(self, id: str) -> None:
+        """Deletes a model, or stops its download. A loaded model has to be unloaded first."""
+        await self._client._get("DELETE", model_path(id), "deleted")

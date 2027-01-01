@@ -1,17 +1,20 @@
-"""These talk to a real server, such as vLLM. The README shows how to start one:
+"""These talk to a real server, such as oLLM. The README shows how to start one:
 
 TENSORAI_BASE_URL=http://localhost:8000/v1 pytest tests/test_e2e.py
 """
 
 import asyncio
+import base64
 import json
 import os
 
 import pytest
 
-from tensorai import AsyncTensorAI, TensorAI, TensorAIError
+from tensorai import AsyncTensorAI, TensorAI, TensorAIError, image_url
 
 pytestmark = pytest.mark.skipif("TENSORAI_BASE_URL" not in os.environ, reason="set TENSORAI_BASE_URL to run these")
+RED = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsItw/dMZxQi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywLQTQDx3uY1cQAAAABJRU5ErkJggg==")
+"""A red square, as a PNG file"""
 CITY = {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": False}
 
 
@@ -21,8 +24,13 @@ def client():
 
 
 @pytest.fixture(scope="module")
-def model(client):
-    return client.models.list()[0].id
+def about(client):
+    return client.models.list()[0]
+
+
+@pytest.fixture(scope="module")
+def model(about):
+    return about.id
 
 
 def test_answer(client, model):
@@ -36,12 +44,42 @@ def test_stream(client, model):
     assert text and text == events[-1].response.output_text
 
 
-def test_thinking(client, model):
-    # Qwen3.5's small models only think when asked to, with an option that isn't in the OpenAI spec.
-    thinking = {"chat_template_kwargs": {"enable_thinking": True}}
-    response = client.responses.create(model=model, input="What is 17 + 25?", extra_body=thinking)
+def test_thinking(client, about):
+    if about.status and "reasoning" not in about.capabilities:
+        pytest.skip("this model can't think")
+    response = client.responses.create(model=about.id, input="How many times does the letter r appear in strawberry raspberry?", reasoning={"effort": "high"})
     assert response.output[0].type == "reasoning" and response.output[0].content[0].text
     assert response.output_text
+    if about.status:  # Only oLLM's chat is sure to have it.
+        messages = [{"role": "user", "content": "How many times does the letter r appear in strawberry raspberry?"}]
+        assert client.chat.completions.create(model=about.id, messages=messages, reasoning_effort="high").choices[0].message.reasoning_content
+        chunks = client.chat.completions.create(model=about.id, messages=messages, reasoning_effort="high", stream=True)
+        assert "".join(choice.delta.reasoning_content or "" for chunk in chunks for choice in chunk.choices)
+
+
+def test_picture(client, about):
+    if not about.architecture or "image" not in about.architecture.input_modalities:
+        pytest.skip("only for models on oLLM that can see")
+    question, picture = "Which color is this? One word.", image_url(RED)
+    content = [{"type": "input_text", "text": question}, {"type": "input_image", "image_url": picture}]
+    assert "red" in client.responses.create(model=about.id, input=[{"role": "user", "content": content}]).output_text.lower()
+    parts = [{"type": "text", "text": question}, {"type": "image_url", "image_url": {"url": picture}}]
+    answer = client.chat.completions.create(model=about.id, messages=[{"role": "user", "content": parts}])
+    assert "red" in answer.choices[0].message.content.lower()
+
+
+def test_manage(client, about):
+    if not about.status:
+        pytest.skip("only oLLM can do this")
+    server = client.server()
+    assert server.version and server.disk.models_bytes
+    assert len(client.models.list(include_available=True)) > len(client.models.list())
+    client.models.load(about.id)
+    assert list(client.models.watch(about.id))[-1].status == "loaded"
+    with pytest.raises(TensorAIError) as error:
+        client.models.delete(about.id)
+    assert error.value.code == "model_in_use"
+    assert client.models.unload(about.id).status == "downloaded"
 
 
 def test_function_call(client, model):

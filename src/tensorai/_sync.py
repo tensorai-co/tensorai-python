@@ -4,11 +4,23 @@ import time
 from collections.abc import Iterator
 from types import TracebackType
 from typing import Any, Generic, Literal, Self, TypeVar, Unpack, overload
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
 
-from ._shared import Events, Settings, TensorAIError, decode, encode, finished, from_connection, from_status
-from ._types import ChatChunk, ChatCompletion, ChatParams, Model, Response, ResponseEvent, ResponseParams
+from ._shared import (
+    Events,
+    Progress,
+    Settings,
+    TensorAIError,
+    decode,
+    encode,
+    finished,
+    from_connection,
+    from_status,
+    list_path,
+    model_path,
+)
+from ._types import ChatChunk, ChatCompletion, ChatParams, Model, Response, ResponseEvent, ResponseParams, Server
 
 T = TypeVar("T")
 
@@ -60,6 +72,10 @@ class TensorAI(Settings):
         self.responses = Responses(self)
         self.chat = Chat(self)
         self.models = Models(self)
+
+    def server(self) -> Server:
+        """oLLM's version, GPU and disk. This needs the scope server:read."""
+        return Server(self._get("GET", "/server", "server"))
 
     def close(self) -> None:
         while self._idle:
@@ -177,15 +193,58 @@ class Chat:
 
 
 class Models:
+    """Lists and manages the server's models.
+
+    list and get work with any server. The rest is oLLM's own, and needs a key with the scope
+    models:write, or a server on your own computer that has no keys.
+    """
+
     def __init__(self, client: TensorAI) -> None:
         self._client = client
 
-    def list(self) -> list[Model]:
-        """Every model the server can run."""
-        return [Model(model) for model in self._client._get("GET", "/models", "models")["data"]]
+    def list(self, *, include_available: bool = False, capability: str | None = None) -> list[Model]:
+        """The models that requests can use.
+
+        include_available adds those that aren't downloaded, which needs the scope models:read.
+        capability, such as "tools" or "image", leaves only the models that can do that.
+        """
+        answer = self._client._get("GET", list_path(include_available, capability), "models")
+        return [Model(model) for model in answer["data"]]
 
     def get(self, id: str) -> Model:
-        return Model(self._client._get("GET", f"/models/{quote(id, safe='')}", "model"))
+        return Model(self._client._get("GET", model_path(id), "model"))
+
+    def download(self, id: str) -> Model:
+        """Starts a download and returns at once. It goes on without you. watch shows its progress."""
+        return Model(self._client._get("POST", "/models", "model", encode({"model": id})))
+
+    def watch(self, id: str) -> Iterator[Model]:
+        """Follows a download or a load until it's done.
+
+        Yields the model at the start and after each change. Raises an error if it failed or somebody
+        stopped it.
+        """
+        progress = Progress()
+        while True:
+            model = self.get(id)
+            if progress.read(model):
+                yield model
+            if progress.done:
+                break
+            time.sleep(progress.every)
+        progress.check()
+
+    def load(self, id: str) -> Model:
+        """Starts to put a model on the GPU, in place of the one that's there, and returns at once."""
+        return Model(self._client._get("POST", model_path(id, "/load"), "model"))
+
+    def unload(self, id: str) -> Model:
+        """Frees the GPU, and returns when that's done. Running answers are finished first."""
+        return Model(self._client._get("POST", model_path(id, "/unload"), "model"))
+
+    def delete(self, id: str) -> None:
+        """Deletes a model, or stops its download. A loaded model has to be unloaded first."""
+        self._client._get("DELETE", model_path(id), "deleted")
 
 
 __all__ = ["TensorAI", "Stream", "TensorAIError"]

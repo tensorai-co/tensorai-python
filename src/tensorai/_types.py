@@ -23,7 +23,7 @@ class CommonParams(TypedDict, total=False):
     metadata: dict[str, str]
     store: bool
     extra_body: dict[str, Any]
-    """Options that aren't in the OpenAI spec, such as vLLM's own."""
+    """Options that only your server has."""
 
 
 class ResponseParams(CommonParams, total=False):
@@ -216,6 +216,8 @@ class ToolCall(Object):
 class Message(Object):
     role: str = ""
     content: str | None
+    reasoning_content: str | None
+    """What the model thought, from servers such as oLLM."""
     refusal: str | None
     tool_calls: list[ToolCall]
     annotations: list[Any]
@@ -268,7 +270,61 @@ class ChatChunk(Object):
     usage: ChatUsage | None
 
 
+class Architecture(Object):
+    """What a model reads and writes, such as "text" and "image"."""
+
+    input_modalities: list[str]
+    output_modalities: list[str]
+
+
 class Model(Object):
+    """One model. Everything after owned_by is only there if the server is oLLM."""
+
     id: str
+    """Such as "qwen3.5:4b@q4_k_m"."""
     created: int
     owned_by: str
+    status: str = ""
+    """available, queued, downloading, failed, downloaded, loading or loaded."""
+    progress: int = 0
+    """How much is downloaded, in percent."""
+    error: str | None
+    """Why the last download or loading failed."""
+    bytes: int = 0
+    """The size of the download."""
+    downloaded_bytes: int = 0
+    memory_bytes: int = 0
+    """What its weights take on the GPU."""
+    versions: list[str]
+    capabilities: list[str]
+    """Such as "tools" and "reasoning"."""
+    architecture: Architecture | None
+
+
+class Device(Object):
+    """A GPU."""
+
+    id: str
+    """Such as "cuda:0"."""
+    name: str
+    memory_bytes: int = 0
+    free_memory_bytes: int = 0
+
+
+class Disk(Object):
+    """The disk with the models."""
+
+    free_bytes: int | None
+    models_bytes: int
+
+
+class Server(Object):
+    """What oLLM says about itself and its computer."""
+
+    version: str
+    started_at: int
+    model: str | None
+    """The loaded model."""
+    devices: list[Device]
+    """The GPU, or nothing if models run on the CPU."""
+    disk: Disk

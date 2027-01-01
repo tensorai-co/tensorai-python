@@ -1,4 +1,7 @@
-"""What an answer must contain, from the OpenAI API specification, and the check for it."""
+"""What an answer must contain, from the OpenAI API specification, and the check for it.
+
+What oLLM adds is at the end.
+"""
 
 from typing import Any
 
@@ -11,7 +14,7 @@ from typing import Any
 # A kind is string, number, any, or another shape. [kind] is a list. @ means the shape is named by
 # the value's own type, and types that aren't listed here are let through.
 #
-# A few details that vLLM and llama.cpp leave out may be missing here, though the specification
+# A few details that some servers leave out may be missing here, though the specification
 # requires them. The answer is complete without them.
 SHAPES = """
 response id:string object:string created_at:number status?:string model:string output:[@] usage?:usage error?:failure incomplete_details?:any
@@ -41,16 +44,21 @@ response.function_call_arguments.done item_id:string output_index:number argumen
 error message:string code:string? param:string?
 completion id:string object:string created:number model:string choices:[choice] usage?:chat_usage
 choice index:number finish_reason:string message:chat_message
-chat_message role:string content:string? refusal?:string tool_calls?:[tool_call]
+chat_message role:string content:string? reasoning_content?:string refusal?:string tool_calls?:[tool_call]
 tool_call id:string type:string function:function
 function name:string arguments:string
 chat_usage prompt_tokens:number completion_tokens:number total_tokens:number
 chunk id:string object:string created:number model:string choices:[chunk_choice] usage?:chat_usage
 chunk_choice index:number delta:delta finish_reason?:string
-delta content?:string refusal?:string tool_calls?:[call_part]
+delta content?:string reasoning_content?:string refusal?:string tool_calls?:[call_part]
 call_part index:number id?:string function?:any
 models object:string data:[model]
-model id:string object:string created:number owned_by:string
+model id:string object:string created:number owned_by:string status?:string progress?:number error?:string bytes?:number downloaded_bytes?:number memory_bytes?:number versions?:[string] capabilities?:[string] architecture?:architecture
+architecture input_modalities:[string] output_modalities:[string]
+deleted id:string deleted:any
+server version:string started_at:number model?:string devices:[device] disk:disk
+device id:string name:string memory_bytes?:number free_memory_bytes?:number
+disk free_bytes?:number models_bytes:number
 """
 
 SPEC = {name: fields for name, *fields in map(str.split, SHAPES.strip().splitlines())}

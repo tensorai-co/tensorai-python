@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tensorai"
-version = "0.1.0"
-description = "The Python library for the TensorAI API"
+version = "0.2.0"
+description = "The Python library for oLLM, TensorAI's server for open models"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
-keywords = ["tensorai", "llm", "inference", "open models"]
+keywords = ["tensorai", "ollm", "llm", "inference", "open models"]
 classifiers = ["Typing :: Typed"]
 
 [project.urls]
